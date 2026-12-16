@@ -1,0 +1,505 @@
+/* ============================================================
+ *  POS : transaksi JUAL (kasir) & BELI (stok masuk)
+ * ============================================================ */
+
+Pages.pos = async function (el, jenis) {
+  const JUAL = jenis === 'JUAL';
+  const admin = isAdmin();
+  const S = App.settings;
+  const cartKey = 'toko_cart_' + jenis;
+  const kontakTipe = JUAL ? 'Pelanggan' : 'Supplier';
+
+  const newCart = () => ({ ref: uuid(), items: [], pihak: null, diskon_tipe: 'Rp', diskon_nilai: 0, dibayar: 0, dibayarAuto: true, transfer: 0, transferAuto: true, rekening: '', metode: 'Tunai', jatuh_tempo: '', keterangan: '' });
+  const REK = (S.rekening || []);
+  let cart;
+  try { cart = Object.assign(newCart(), JSON.parse(localStorage.getItem(cartKey)) || {}); } catch (e) { cart = newCart(); }
+  if (!['Tunai', 'Transfer', 'Split'].includes(cart.metode)) cart.metode = 'Tunai';
+  const saveCart = () => localStorage.setItem(cartKey, JSON.stringify(cart));
+
+  el.innerHTML = `
+    <div class="pos ${JUAL ? 'pos-jual' : 'pos-beli'}">
+      <div class="pos-left">
+        <div class="search-row">
+          <input id="pos-q" type="search" placeholder="Cari nama / kode / barcode..." autocomplete="off" enterkeyhint="search">
+          <button class="btn btn-primary" id="pos-scan" title="Scan barcode">📷 Scan</button>
+        </div>
+        <div class="chips" id="pos-kat"></div>
+        <div class="pos-grid" id="pos-grid"></div>
+      </div>
+      <aside class="pos-right" id="pos-cart">
+        <div class="cart-head">
+          <button class="icon-btn mobile-only" id="cart-close" aria-label="Tutup">‹</button>
+          <b>${JUAL ? 'Keranjang' : 'Daftar Pembelian'}</b>
+          <button class="btn btn-sm btn-ghost" id="cart-clear">Kosongkan</button>
+        </div>
+        <div class="cart-items" id="cart-items"></div>
+        <div class="cart-summary" id="cart-summary"></div>
+      </aside>
+      <button class="pos-bar mobile-only" id="pos-bar"></button>
+    </div>`;
+
+  let barang = [];
+  let bmap = {};
+  let kategori = '';
+  const q = $('#pos-q', el);
+
+  const reloadBarang = async force => {
+    barang = (await loadBarang(force)).filter(b => b.aktif !== false);
+    bmap = {};
+    barang.forEach(b => { bmap[b.id] = b; });
+    // buang item keranjang yang barangnya sudah tidak ada
+    cart.items = cart.items.filter(it => bmap[it.barang_id] && bmap[it.barang_id].satuan.some(s => s.id === it.satuan_id));
+  };
+
+  /* ---------- daftar barang ---------- */
+  const satuanDasar = b => b.satuan.find(s => s.isi === 1) || b.satuan[0];
+  const hargaTampil = (b, s) => JUAL ? s.harga_jual : Math.round((b.harga_beli || 0) * s.isi);
+
+  const filterBarang = () => {
+    const k = q.value.trim().toLowerCase();
+    return barang.filter(b => (!kategori || b.kategori === kategori) && (!k ||
+      b.nama.toLowerCase().includes(k) || b.kode.toLowerCase() === k || b.kode.toLowerCase().includes(k) ||
+      b.id.toLowerCase() === k || b.satuan.some(s => s.barcode && s.barcode.includes(k))));
+  };
+
+  const renderKategori = () => {
+    const kats = [...new Set(barang.map(b => b.kategori).filter(Boolean))].sort();
+    $('#pos-kat', el).innerHTML = kats.length ? [''].concat(kats).map(k =>
+      `<button class="chip ${k === kategori ? 'active' : ''}" data-k="${esc(k)}">${esc(k || 'Semua')}</button>`).join('') : '';
+  };
+
+  const renderGrid = () => {
+    const rows = filterBarang();
+    const shown = rows.slice(0, 120);
+    $('#pos-grid', el).innerHTML = shown.length ? shown.map(b => {
+      const s = satuanDasar(b);
+      const low = b.stok <= b.stok_minimum;
+      return `<button class="pcard" data-id="${esc(b.id)}">
+        ${barangThumb(b, 200)}
+        <div class="pcard-body">
+          <div class="pcard-name">${esc(b.nama)}</div>
+          <div class="pcard-price">${rp(hargaTampil(b, s))}<span class="muted">/${esc(s.satuan)}</span></div>
+          <div class="pcard-stok ${b.stok <= 0 ? 'text-danger' : low ? 'text-warn' : 'muted'}">Stok ${fmtQty(b.stok)} ${esc(b.satuan_dasar)}</div>
+        </div></button>`;
+    }).join('') + (rows.length > shown.length ? `<p class="muted center full">+${rows.length - shown.length} barang lain, persempit pencarian</p>` : '')
+      : emptyState(barang.length ? 'Barang tidak ditemukan' : 'Belum ada barang. Tambahkan di menu Barang.', '🔍');
+  };
+
+  /* ---------- keranjang ---------- */
+  const diskNom = (tipe, nilai, dasar) => {
+    const v = tipe === '%' ? Math.round(dasar * Math.min(100, Math.max(0, Number(nilai) || 0)) / 100) : Math.round(Number(nilai) || 0);
+    return Math.min(Math.max(0, v), dasar);
+  };
+
+  const calcLine = it => {
+    const b = bmap[it.barang_id];
+    const s = b.satuan.find(x => x.id === it.satuan_id);
+    let harga;
+    if (JUAL) harga = (admin && it.harga != null) ? it.harga : s.harga_jual;
+    else harga = it.harga != null ? it.harga : Math.round((b.harga_beli || 0) * s.isi);
+    const kotor = Math.round(harga * (Number(it.qty) || 0));
+    const disk = diskNom(it.diskon_tipe, it.diskon_nilai, kotor);
+    return { b, s, harga, kotor, disk, sub: kotor - disk };
+  };
+
+  const calc = () => {
+    let bruto = 0, dItem = 0, subtotal = 0;
+    const lines = cart.items.map(it => { const c = calcLine(it); bruto += c.kotor; dItem += c.disk; subtotal += c.sub; return c; });
+    const dNota = diskNom(cart.diskon_tipe, cart.diskon_nilai, subtotal);
+    const total = subtotal - dNota;
+    let tunai = 0, transfer = 0;
+    if (cart.metode === 'Tunai') {
+      if (cart.dibayarAuto) cart.dibayar = total;
+      tunai = cart.dibayar || 0;
+    } else if (cart.metode === 'Transfer') {
+      if (cart.transferAuto) cart.transfer = total;
+      transfer = cart.transfer || 0;
+    } else {
+      transfer = cart.transfer || 0;
+      if (cart.dibayarAuto) cart.dibayar = Math.max(0, total - transfer);
+      tunai = cart.dibayar || 0;
+    }
+    const tunaiPakai = Math.min(tunai, Math.max(0, total - transfer));
+    const dibayar = tunaiPakai + Math.min(transfer, total);
+    return { lines, bruto, dItem, subtotal, dNota, total, tunai, transfer, dibayar, kembali: tunai - tunaiPakai,
+      sisa: Math.max(0, total - dibayar), overTransfer: transfer > total,
+      count: cart.items.reduce((n, it) => n + (Number(it.qty) || 0), 0) };
+  };
+
+  const addItem = (b, s, qty) => {
+    s = s || satuanDasar(b);
+    const ex = cart.items.find(it => it.barang_id === b.id && it.satuan_id === s.id);
+    if (ex) ex.qty = Math.round(((Number(ex.qty) || 0) + (qty || 1)) * 1000) / 1000;
+    else cart.items.push({ barang_id: b.id, satuan_id: s.id, qty: qty || 1, harga: null, diskon_tipe: 'Rp', diskon_nilai: 0 });
+    if (JUAL) {
+      const need = cart.items.filter(it => it.barang_id === b.id).reduce((n, it) => n + it.qty * b.satuan.find(x => x.id === it.satuan_id).isi, 0);
+      if (need > b.stok) toast(`Stok ${b.nama} tinggal ${fmtQty(b.stok)} ${b.satuan_dasar}`, 'warn');
+    }
+    saveCart();
+    renderCart();
+    flashBar();
+    return b.nama + ' (' + s.satuan + ')';
+  };
+
+  const flashBar = () => {
+    const bar = $('#pos-bar', el);
+    bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');
+  };
+
+  const renderCart = () => {
+    const c = calc();
+    $('#cart-items', el).innerHTML = c.lines.length ? c.lines.map((l, i) => {
+      const it = cart.items[i];
+      return `<div class="cart-line" data-i="${i}">
+        <div class="cl-top">
+          <div class="cl-name" data-edit>${esc(l.b.nama)}</div>
+          <button class="icon-btn icon-sm" data-del aria-label="Hapus">✕</button>
+        </div>
+        <div class="cl-mid">
+          ${l.b.satuan.length > 1
+            ? `<select data-sat>${l.b.satuan.map(s => `<option value="${esc(s.id)}" ${s.id === it.satuan_id ? 'selected' : ''}>${esc(s.satuan)}${s.isi !== 1 ? ' (' + fmtQty(s.isi) + ')' : ''}</option>`).join('')}</select>`
+            : `<span class="muted small">${esc(l.s.satuan)}</span>`}
+          <button class="link small" data-edit>@ ${rp(l.harga)}${l.disk ? ` <span class="text-ok">−${rp(l.disk)}</span>` : ''} ✎</button>
+        </div>
+        <div class="cl-bot">
+          <div class="stepper"><button data-minus>−</button><input data-qty type="number" inputmode="decimal" min="0" step="any" value="${it.qty}"><button data-plus>+</button></div>
+          <b class="cl-sub">${rp(l.sub)}</b>
+        </div>
+      </div>`;
+    }).join('') : emptyState(JUAL ? 'Keranjang kosong. Ketuk barang atau scan barcode.' : 'Belum ada barang. Ketuk barang atau scan barcode.', '🛒');
+    renderSummary(c);
+  };
+
+  const renderSummary = c => {
+    c = c || calc();
+    const pihakLabel = cart.pihak ? cart.pihak.nama : (JUAL ? 'Umum' : '— pilih supplier —');
+    $('#cart-summary', el).innerHTML = `
+      <div class="sum-row"><span>Subtotal</span><span>${rp(c.subtotal)}</span></div>
+      <div class="sum-row">
+        <span>Diskon nota ${!admin && JUAL ? `<span class="muted small">(maks ${S.maks_diskon_kasir || 0}%)</span>` : ''}</span>
+        <span class="disc-input">
+          <button class="btn btn-sm" id="disc-type">${cart.diskon_tipe}</button>
+          <input id="disc-val" type="text" inputmode="decimal" value="${cart.diskon_nilai ? (cart.diskon_tipe === '%' ? cart.diskon_nilai : num(cart.diskon_nilai)) : ''}" placeholder="0">
+        </span>
+      </div>
+      ${c.dItem + c.dNota > 0 ? `<div class="sum-row muted small"><span>Total diskon</span><span>−${rp(c.dItem + c.dNota)}</span></div>` : ''}
+      <div class="sum-row sum-total"><span>TOTAL</span><span id="sum-total">${rp(c.total)}</span></div>
+      <button class="pihak-btn" id="pihak-btn">${JUAL ? '👤 Pelanggan' : '🚚 Supplier'}: <b>${esc(pihakLabel)}</b> ›</button>
+      <div class="pay-box">
+        <div class="seg seg-full" id="pay-metode">
+          ${[['Tunai', '💵 Tunai'], ['Transfer', '🏦 Transfer'], ['Split', 'Tunai + Transfer']].map(m =>
+            `<button type="button" data-m="${m[0]}" class="${cart.metode === m[0] ? 'active' : ''}">${m[1]}</button>`).join('')}
+        </div>
+        ${cart.metode !== 'Tunai' ? `
+          <label>Jumlah transfer${moneyInput('id="pay-transfer"', c.transfer)}</label>
+          ${REK.length
+            ? `<label>Ke rekening<select id="pay-rek"><option value="">— pilih rekening —</option>${REK.map(r => `<option ${r === cart.rekening ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>`
+            : `<label>Bank / rekening tujuan <span class="muted small">(opsional)</span><input id="pay-rek" value="${esc(cart.rekening)}" placeholder="misal BRI"></label>`}` : ''}
+        ${cart.metode !== 'Transfer' ? `<label>${cart.metode === 'Split' ? 'Sisanya tunai' : 'Uang diterima (tunai)'}${moneyInput('id="pay-val"', c.tunai)}</label>` : ''}
+        <div class="chips pay-quick" id="pay-quick"></div>
+        <div id="pay-info"></div>
+        <label id="jt-wrap">Jatuh tempo<input type="date" id="pay-jt" value="${esc(cart.jatuh_tempo)}"></label>
+        <label>Keterangan<textarea id="pay-ket" rows="2" placeholder="Catatan transaksi (opsional)">${esc(cart.keterangan)}</textarea></label>
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" id="btn-simpan" ${cart.items.length ? '' : 'disabled'}>💾 Simpan ${JUAL ? 'Transaksi' : 'Pembelian'}</button>`;
+    bindSummary();
+    updatePayInfo(c);
+  };
+
+  /** Update angka tanpa render ulang input (supaya ketikan tidak hilang) */
+  const updateTotals = () => {
+    const c = calc();
+    c.lines.forEach((l, i) => {
+      const row = $(`.cart-line[data-i="${i}"] .cl-sub`, el);
+      if (row) row.textContent = rp(l.sub);
+    });
+    const tot = $('#sum-total', el);
+    if (tot) tot.textContent = rp(c.total);
+    const sub = $('#cart-summary .sum-row span:last-child', el);
+    if (sub) sub.textContent = rp(c.subtotal);
+    const pv = $('#pay-val', el), pt = $('#pay-transfer', el);
+    if (cart.dibayarAuto && pv && document.activeElement !== pv) pv.value = num(c.tunai);
+    if (cart.transferAuto && pt && document.activeElement !== pt) pt.value = num(c.transfer);
+    updatePayInfo(c);
+    saveCart();
+  };
+
+  const updatePayInfo = c => {
+    $('#pos-bar', el).innerHTML = `<span>🛒 ${fmtQty(c.count)} item</span><b>${rp(c.total)}</b><span class="pos-bar-go">Bayar ›</span>`;
+    const info = $('#pay-info', el);
+    if (!info) return;
+    if (c.overTransfer) {
+      info.innerHTML = `<div class="alert alert-err small">Jumlah transfer melebihi total belanja</div>`;
+    } else if (c.sisa > 0) {
+      info.innerHTML = `<div class="alert alert-warn small">Kurang <b>${rp(c.sisa)}</b> → dicatat sebagai <b>${JUAL ? 'piutang pelanggan' : 'hutang ke supplier'}</b></div>`;
+    } else if (c.kembali > 0) {
+      info.innerHTML = `<div class="kembali">Kembalian <b>${rp(c.kembali)}</b></div>`;
+    } else info.innerHTML = c.total > 0 ? `<div class="muted small">Lunas${cart.metode === 'Tunai' ? ' (uang pas)' : c.transfer > 0 && c.tunai > 0 ? ` · transfer ${rp(c.transfer)} + tunai ${rp(c.dibayar - c.transfer)}` : ''}</div>` : '';
+    const jt = $('#jt-wrap', el);
+    if (jt) jt.style.display = c.sisa > 0 ? '' : 'none';
+    const quick = $('#pay-quick', el);
+    if (quick) {
+      const opts = [];
+      const t = c.total;
+      if (t > 0 && cart.metode === 'Transfer') opts.push(['Lunas', t]);
+      if (t > 0 && cart.metode === 'Tunai') {
+        opts.push(['Uang pas', t]);
+        [5000, 10000, 20000, 50000, 100000, 500000, 1000000].forEach(step => {
+          const v = Math.ceil(t / step) * step;
+          if (v > t && !opts.some(o => o[1] === v) && opts.length < 5) opts.push([num(v), v]);
+        });
+      }
+      opts.push([JUAL ? 'Hutang (0)' : 'Belum bayar (0)', 0]);
+      const auto = cart.metode === 'Transfer' ? cart.transferAuto : cart.dibayarAuto;
+      quick.innerHTML = opts.map(o => `<button class="chip ${(auto && (o[0] === 'Uang pas' || o[0] === 'Lunas')) || (!auto && c.dibayar === o[1] && c.kembali === 0 && o[1] === 0) || (!auto && cart.metode === 'Tunai' && cart.dibayar === o[1] && o[1] > 0) ? 'active' : ''}" data-v="${o[1]}" data-l="${esc(o[0])}">${o[0]}</button>`).join('');
+    }
+  };
+
+  const bindSummary = () => {
+    $('#disc-type', el).onclick = () => {
+      cart.diskon_tipe = cart.diskon_tipe === 'Rp' ? '%' : 'Rp';
+      cart.diskon_nilai = 0;
+      saveCart(); renderSummary();
+    };
+    $('#disc-val', el).oninput = e => {
+      if (cart.diskon_tipe === 'Rp') {
+        const d = e.target.value.replace(/\D/g, '');
+        e.target.value = d ? Number(d).toLocaleString('id-ID') : '';
+      }
+      cart.diskon_nilai = cart.diskon_tipe === '%' ? Math.min(100, parseFloat(String(e.target.value).replace(',', '.')) || 0) : parseNum(e.target.value);
+      updateTotals();
+    };
+    const pay = $('#pay-val', el), tr = $('#pay-transfer', el), rek = $('#pay-rek', el);
+    if (pay) bindMoney(pay, v => { cart.dibayar = v; cart.dibayarAuto = false; updateTotals(); });
+    if (tr) bindMoney(tr, v => { cart.transfer = v; cart.transferAuto = false; updateTotals(); });
+    if (rek) rek.addEventListener(rek.tagName === 'SELECT' ? 'change' : 'input', e => { cart.rekening = e.target.value; saveCart(); });
+    $('#pay-quick', el).onclick = e => {
+      const b = e.target.closest('[data-v]');
+      if (!b) return;
+      const v = Number(b.dataset.v), l = b.dataset.l;
+      if (v === 0) { cart.dibayar = 0; cart.transfer = 0; cart.dibayarAuto = false; cart.transferAuto = false; }
+      else if (l === 'Uang pas') cart.dibayarAuto = true;
+      else if (l === 'Lunas') cart.transferAuto = true;
+      else { cart.dibayar = v; cart.dibayarAuto = false; }
+      calc();
+      if (pay) pay.value = num(cart.dibayar);
+      if (tr) tr.value = num(cart.transfer);
+      updateTotals();
+    };
+    $('#pay-metode', el).onclick = e => {
+      const b = e.target.closest('[data-m]');
+      if (!b || b.dataset.m === cart.metode) return;
+      cart.metode = b.dataset.m;
+      cart.dibayarAuto = true;
+      cart.transferAuto = cart.metode === 'Transfer';
+      if (cart.metode === 'Split') cart.transfer = 0;
+      if (REK.length === 1 && !cart.rekening) cart.rekening = REK[0];
+      saveCart(); renderSummary();
+    };
+    $('#pay-jt', el).onchange = e => { cart.jatuh_tempo = e.target.value; saveCart(); };
+    $('#pay-ket', el).oninput = e => { cart.keterangan = e.target.value; saveCart(); };
+    $('#pihak-btn', el).onclick = async () => {
+      const k = await pickKontak(kontakTipe, { allowUmum: JUAL });
+      if (k === undefined) return;
+      cart.pihak = k ? { id: k.id, nama: k.nama, hp: k.hp } : null;
+      saveCart(); renderSummary();
+    };
+    $('#btn-simpan', el).onclick = simpan;
+  };
+
+  /* ---------- edit baris (harga / diskon) ---------- */
+  const editLine = i => {
+    const it = cart.items[i];
+    const l = calcLine(it);
+    const canHarga = !JUAL || admin;
+    const m = modal({
+      title: l.b.nama,
+      body: `<form id="el-form">
+        <div class="row-2">
+          <label>Satuan<select name="sat">${l.b.satuan.map(s => `<option value="${esc(s.id)}" ${s.id === it.satuan_id ? 'selected' : ''}>${esc(s.satuan)} (isi ${fmtQty(s.isi)})</option>`).join('')}</select></label>
+          <label>Jumlah<input name="qty" type="number" inputmode="decimal" step="any" min="0" value="${it.qty}"></label>
+        </div>
+        <label>Harga ${JUAL ? 'jual' : 'beli'} per satuan ${canHarga ? '' : '<span class="muted small">(hanya admin yang bisa ubah)</span>'}
+          ${moneyInput(`name="harga" ${canHarga ? '' : 'disabled'}`, l.harga)}</label>
+        ${!JUAL ? `<p class="muted small">Harga beli terakhir: ${rp((l.b.harga_beli || 0) * l.s.isi)} / ${esc(l.s.satuan)}</p>` : ''}
+        <label>Diskon barang ini
+          <span class="disc-input"><select name="dt"><option ${it.diskon_tipe === 'Rp' ? 'selected' : ''}>Rp</option><option ${it.diskon_tipe === '%' ? 'selected' : ''}>%</option></select>
+          <input name="dv" type="text" inputmode="decimal" value="${it.diskon_nilai || ''}" placeholder="0"></span></label>
+      </form>`,
+      footer: `<button class="btn btn-danger-ghost" data-hapus>Hapus</button><span class="flex1"></span>
+               <button class="btn" data-close>Batal</button><button class="btn btn-primary" data-ok>Simpan</button>`
+    });
+    const f = $('#el-form', m.el);
+    if (canHarga) bindMoney(f.harga);
+    f.sat.onchange = () => {
+      const s = l.b.satuan.find(x => x.id === f.sat.value);
+      f.harga.value = num(JUAL ? s.harga_jual : Math.round((l.b.harga_beli || 0) * s.isi));
+    };
+    $('[data-ok]', m.el).onclick = () => {
+      const satBaru = f.sat.value;
+      it.qty = Math.max(0, parseFloat(String(f.qty.value).replace(',', '.')) || 0);
+      if (satBaru !== it.satuan_id) { it.satuan_id = satBaru; it.harga = null; }
+      if (canHarga) {
+        const s = l.b.satuan.find(x => x.id === satBaru);
+        const def = JUAL ? s.harga_jual : Math.round((l.b.harga_beli || 0) * s.isi);
+        const h = parseNum(f.harga.value);
+        it.harga = h === def ? null : h;
+      }
+      it.diskon_tipe = f.dt.value;
+      it.diskon_nilai = f.dt.value === '%' ? Math.min(100, parseFloat(String(f.dv.value).replace(',', '.')) || 0) : parseNum(f.dv.value);
+      if (!it.qty) cart.items.splice(i, 1);
+      saveCart(); renderCart(); m.close();
+    };
+    $('[data-hapus]', m.el).onclick = () => { cart.items.splice(i, 1); saveCart(); renderCart(); m.close(); };
+  };
+
+  /* ---------- simpan ---------- */
+  const simpan = async () => {
+    const c = calc();
+    if (!cart.items.length) return;
+    if (cart.items.some(it => !(Number(it.qty) > 0))) { toast('Ada jumlah barang yang 0', 'err'); return; }
+    if (!JUAL && cart.items.some(it => calcLine(it).harga <= 0)) {
+      if (!(await confirmBox('Ada barang dengan harga beli Rp0. Lanjutkan?'))) return;
+    }
+    if (c.overTransfer) { toast('Jumlah transfer melebihi total belanja', 'err'); return; }
+    if (c.transfer > 0 && REK.length && !cart.rekening) { toast('Pilih rekening tujuan transfer', 'err'); $('#pay-rek', el).focus(); return; }
+    if (c.sisa > 0 && !cart.pihak) {
+      toast(`Belum lunas: pilih ${JUAL ? 'pelanggan' : 'supplier'} dulu supaya hutang tercatat`, 'err');
+      $('#pihak-btn', el).click();
+      return;
+    }
+    if (c.sisa > 0 && !(await confirmBox(`Sisa ${rp(c.sisa)} akan dicatat sebagai ${JUAL ? 'piutang' : 'hutang ke'} ${cart.pihak.nama}.\nLanjutkan?`))) return;
+
+    const payload = {
+      jenis, client_ref: cart.ref,
+      pihak_id: cart.pihak ? cart.pihak.id : '',
+      items: cart.items.map(it => ({
+        barang_id: it.barang_id, satuan_id: it.satuan_id, qty: Number(it.qty),
+        harga: (!JUAL || admin) ? calcLine(it).harga : undefined,
+        diskon_tipe: it.diskon_tipe, diskon_nilai: it.diskon_nilai
+      })),
+      diskon_nota_tipe: cart.diskon_tipe, diskon_nota_nilai: cart.diskon_nilai,
+      bayar_tunai: c.tunai, bayar_transfer: c.transfer, rekening: c.transfer > 0 ? cart.rekening : '', jatuh_tempo: c.sisa > 0 ? cart.jatuh_tempo : '', keterangan: cart.keterangan
+    };
+    try {
+      const res = await API.call('transaksiSimpan', payload, { text: 'Menyimpan transaksi...' });
+      const hp = cart.pihak && cart.pihak.hp;
+      cart = newCart();
+      saveCart();
+      $('#pos-cart', el).classList.remove('open');
+      document.body.classList.remove('no-scroll');
+      App.trxCache[periodeNow()] = null;
+      reloadBarang(true).then(() => { renderGrid(); renderCart(); }).catch(() => { });
+      renderCart();
+      showHasil(res, hp);
+    } catch (e) { showError(e); }
+  };
+
+  const showHasil = (res, hp) => {
+    const t = res.transaksi;
+    const m = modal({
+      title: JUAL ? 'Transaksi tersimpan' : 'Pembelian tersimpan',
+      body: `<div class="center">
+        <div class="big-check">✅</div>
+        <div class="muted">${esc(t.id)}</div>
+        <div class="big-total">${rp(t.total)}</div>
+        <div class="muted small">${esc(t.metode)}${t.bayar_transfer > 0 ? ` · transfer ${rp(t.bayar_transfer)}${t.rekening ? ' ke ' + esc(t.rekening) : ''}` : ''}</div>
+        ${res.kembalian > 0 ? `<div class="kembali">Kembalian <b>${rp(res.kembalian)}</b></div>` : ''}
+        ${t.sisa > 0 ? `<div class="alert alert-warn">Sisa hutang <b>${rp(t.sisa)}</b> a.n. ${esc(t.pihak_nama)}</div>` : ''}
+      </div>`,
+      footer: `<button class="btn" data-print>🖨️ Cetak</button><button class="btn" data-wa>💬 WhatsApp</button>
+               <button class="btn btn-primary" data-close>Transaksi baru</button>`,
+      onClose: () => { if (window.matchMedia('(min-width: 900px)').matches) q.focus(); }
+    });
+    $('[data-print]', m.el).onclick = () => Struk.print(res);
+    $('[data-wa]', m.el).onclick = () => Struk.wa(res, hp);
+  };
+
+  /* ---------- event ---------- */
+  $('#pos-grid', el).onclick = e => {
+    const c = e.target.closest('.pcard');
+    if (c) addItem(bmap[c.dataset.id]);
+  };
+  $('#pos-kat', el).onclick = e => {
+    const c = e.target.closest('[data-k]');
+    if (!c) return;
+    kategori = c.dataset.k;
+    renderKategori(); renderGrid();
+  };
+  q.addEventListener('input', debounce(renderGrid, 120));
+  /** Enter: cocokkan barcode / kode persis (mendukung scanner USB/Bluetooth yang mengetik + Enter) */
+  const cariPersis = code => {
+    code = String(code).trim();
+    if (!code) return null;
+    const lc = code.toLowerCase();
+    for (const b of barang) {
+      const s = b.satuan.find(x => x.barcode && x.barcode === code);
+      if (s) return { b, s };
+    }
+    const b = barang.find(x => x.kode.toLowerCase() === lc || x.id.toLowerCase() === lc);
+    return b ? { b, s: satuanDasar(b) } : null;
+  };
+  q.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const hit = cariPersis(q.value);
+    if (hit) { addItem(hit.b, hit.s); q.value = ''; renderGrid(); return; }
+    const rows = filterBarang();
+    if (rows.length === 1) { addItem(rows[0]); q.value = ''; renderGrid(); }
+    else if (!rows.length) toast('Barang tidak ditemukan: ' + q.value, 'err');
+  });
+  $('#pos-scan', el).onclick = () => Scanner.open({
+    title: 'Scan barang', continuous: true,
+    onScan: code => { const hit = cariPersis(code); return hit ? addItem(hit.b, hit.s) : null; }
+  });
+
+  const items = $('#cart-items', el);
+  items.addEventListener('click', e => {
+    const line = e.target.closest('.cart-line');
+    if (!line) return;
+    const i = Number(line.dataset.i);
+    const it = cart.items[i];
+    if (e.target.closest('[data-del]')) { cart.items.splice(i, 1); saveCart(); renderCart(); }
+    else if (e.target.closest('[data-plus]')) { it.qty = Math.round(((Number(it.qty) || 0) + 1) * 1000) / 1000; saveCart(); renderCart(); }
+    else if (e.target.closest('[data-minus]')) {
+      it.qty = Math.round(((Number(it.qty) || 0) - 1) * 1000) / 1000;
+      if (it.qty <= 0) cart.items.splice(i, 1);
+      saveCart(); renderCart();
+    } else if (e.target.closest('[data-edit]')) editLine(i);
+  });
+  items.addEventListener('input', e => {
+    if (!e.target.matches('[data-qty]')) return;
+    const i = Number(e.target.closest('.cart-line').dataset.i);
+    cart.items[i].qty = Math.max(0, parseFloat(String(e.target.value).replace(',', '.')) || 0);
+    updateTotals();
+  });
+  items.addEventListener('change', e => {
+    if (e.target.matches('[data-qty]') && !(Number(e.target.value) > 0)) {
+      cart.items.splice(Number(e.target.closest('.cart-line').dataset.i), 1);
+      saveCart(); renderCart();
+    }
+    if (e.target.matches('[data-sat]')) {
+      const it = cart.items[Number(e.target.closest('.cart-line').dataset.i)];
+      it.satuan_id = e.target.value; it.harga = null;
+      saveCart(); renderCart();
+    }
+  });
+  $('#cart-clear', el).onclick = async () => {
+    if (!cart.items.length || await confirmBox('Kosongkan keranjang?')) { cart = newCart(); saveCart(); renderCart(); }
+  };
+  $('#pos-bar', el).onclick = () => { $('#pos-cart', el).classList.add('open'); document.body.classList.add('no-scroll'); };
+  $('#cart-close', el).onclick = () => { $('#pos-cart', el).classList.remove('open'); document.body.classList.remove('no-scroll'); };
+
+  setActions(`<button class="icon-btn" id="pos-refresh" title="Muat ulang barang">⟳</button>`);
+  $('#pos-refresh').onclick = async () => {
+    try { await reloadBarang(true); renderKategori(); renderGrid(); renderCart(); toast('Data barang diperbarui'); } catch (e) { showError(e); }
+  };
+
+  await reloadBarang(false);
+  renderKategori();
+  renderGrid();
+  renderCart();
+  if (window.matchMedia('(min-width: 900px)').matches) q.focus();
+
+  return () => document.body.classList.remove('no-scroll');
+};
