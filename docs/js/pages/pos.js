@@ -9,7 +9,7 @@ Pages.pos = async function (el, jenis) {
   const cartKey = 'toko_cart_' + jenis;
   const kontakTipe = JUAL ? 'Pelanggan' : 'Supplier';
 
-  const newCart = () => ({ ref: uuid(), items: [], pihak: null, diskon_tipe: 'Rp', diskon_nilai: 0, dibayar: 0, dibayarAuto: true, transfer: 0, transferAuto: true, rekening: '', metode: 'Tunai', jatuh_tempo: '', keterangan: '' });
+  const newCart = () => ({ ref: uuid(), items: [], pihak: null, diskon_tipe: 'Rp', diskon_nilai: 0, dibayar: 0, dibayarAuto: true, transfer: 0, transferAuto: true, rekening: '', metode: 'Tunai', jatuh_tempo: '', keterangan: '', kirim: null });
   const REK = (S.rekening || []);
   let cart;
   try { cart = Object.assign(newCart(), JSON.parse(localStorage.getItem(cartKey)) || {}); } catch (e) { cart = newCart(); }
@@ -106,7 +106,8 @@ Pages.pos = async function (el, jenis) {
     let bruto = 0, dItem = 0, subtotal = 0;
     const lines = cart.items.map(it => { const c = calcLine(it); bruto += c.kotor; dItem += c.disk; subtotal += c.sub; return c; });
     const dNota = diskNom(cart.diskon_tipe, cart.diskon_nilai, subtotal);
-    const total = subtotal - dNota;
+    const ongkir = JUAL && cart.kirim ? Math.max(0, Number(cart.kirim.ongkir) || 0) : 0;
+    const total = subtotal - dNota + ongkir;
     let tunai = 0, transfer = 0;
     if (cart.metode === 'Tunai') {
       if (cart.dibayarAuto) cart.dibayar = total;
@@ -121,7 +122,7 @@ Pages.pos = async function (el, jenis) {
     }
     const tunaiPakai = Math.min(tunai, Math.max(0, total - transfer));
     const dibayar = tunaiPakai + Math.min(transfer, total);
-    return { lines, bruto, dItem, subtotal, dNota, total, tunai, transfer, dibayar, kembali: tunai - tunaiPakai,
+    return { lines, bruto, dItem, subtotal, dNota, ongkir, total, tunai, transfer, dibayar, kembali: tunai - tunaiPakai,
       sisa: Math.max(0, total - dibayar), overTransfer: transfer > total,
       count: cart.items.reduce((n, it) => n + (Number(it.qty) || 0), 0) };
   };
@@ -183,8 +184,19 @@ Pages.pos = async function (el, jenis) {
         </span>
       </div>
       ${c.dItem + c.dNota > 0 ? `<div class="sum-row muted small"><span>Total diskon</span><span>−${rp(c.dItem + c.dNota)}</span></div>` : ''}
+      ${cart.kirim ? `<div class="sum-row" id="sum-ongkir"><span>🚚 Ongkir</span><span>${rp(c.ongkir)}</span></div>` : ''}
       <div class="sum-row sum-total"><span>TOTAL</span><span id="sum-total">${rp(c.total)}</span></div>
       <button class="pihak-btn" id="pihak-btn">${JUAL ? '👤 Pelanggan' : '🚚 Supplier'}: <b>${esc(pihakLabel)}</b> ›</button>
+      ${JUAL ? `<div class="kirim-box ${cart.kirim ? 'on' : ''}">
+        <label class="check"><input type="checkbox" id="kirim-on" ${cart.kirim ? 'checked' : ''}> 🚚 <b>Diantar</b> ke alamat pelanggan</label>
+        ${cart.kirim ? `
+          <div class="row-2"><label>Nama penerima<input id="k-nama" value="${esc(cart.kirim.nama)}"></label>
+            <label>No. HP<input id="k-hp" inputmode="tel" value="${esc(cart.kirim.hp)}" placeholder="08..."></label></div>
+          <label>Alamat lengkap *<textarea id="k-alamat" rows="2" placeholder="Jalan, RT/RW, desa, patokan...">${esc(cart.kirim.alamat)}</textarea></label>
+          <div class="row-2"><label>Tanggal antar<input type="date" id="k-jadwal" value="${esc(cart.kirim.jadwal)}"></label>
+            <label>Ongkir${moneyInput('id="k-ongkir"', cart.kirim.ongkir || '')}</label></div>
+          <label>Catatan pengantaran<input id="k-catatan" value="${esc(cart.kirim.catatan)}" placeholder="misal: lantai 2, telepon dulu, antar sore"></label>` : ''}
+      </div>` : ''}
       <div class="pay-box">
         <div class="seg seg-full" id="pay-metode">
           ${[['Tunai', '💵 Tunai'], ['Transfer', '🏦 Transfer'], ['Split', 'Tunai + Transfer']].map(m =>
@@ -215,6 +227,8 @@ Pages.pos = async function (el, jenis) {
     });
     const tot = $('#sum-total', el);
     if (tot) tot.textContent = rp(c.total);
+    const so = $('#sum-ongkir span:last-child', el);
+    if (so) so.textContent = rp(c.ongkir);
     const sub = $('#cart-summary .sum-row span:last-child', el);
     if (sub) sub.textContent = rp(c.subtotal);
     const pv = $('#pay-val', el), pt = $('#pay-transfer', el);
@@ -301,9 +315,28 @@ Pages.pos = async function (el, jenis) {
     $('#pihak-btn', el).onclick = async () => {
       const k = await pickKontak(kontakTipe, { allowUmum: JUAL });
       if (k === undefined) return;
-      cart.pihak = k ? { id: k.id, nama: k.nama, hp: k.hp } : null;
+      cart.pihak = k ? { id: k.id, nama: k.nama, hp: k.hp, alamat: k.alamat } : null;
+      if (cart.kirim && k) {
+        if (!cart.kirim.nama) cart.kirim.nama = k.nama;
+        if (!cart.kirim.hp) cart.kirim.hp = k.hp || '';
+        if (!cart.kirim.alamat) cart.kirim.alamat = k.alamat || '';
+      }
       saveCart(); renderSummary();
     };
+    const kOn = $('#kirim-on', el);
+    if (kOn) kOn.onchange = () => {
+      const p = cart.pihak || {};
+      cart.kirim = kOn.checked ? { nama: p.nama || '', hp: p.hp || '', alamat: p.alamat || '', jadwal: todayStr(), ongkir: 0, catatan: '' } : null;
+      saveCart(); renderSummary();
+      if (cart.kirim) { const a = $(cart.kirim.alamat ? '#k-ongkir' : '#k-alamat', el); if (a) a.focus(); }
+    };
+    if (cart.kirim) {
+      [['#k-nama', 'nama'], ['#k-hp', 'hp'], ['#k-alamat', 'alamat'], ['#k-jadwal', 'jadwal'], ['#k-catatan', 'catatan']].forEach(([sel, f]) => {
+        const inp = $(sel, el);
+        inp.addEventListener(f === 'jadwal' ? 'change' : 'input', () => { cart.kirim[f] = inp.value; saveCart(); });
+      });
+      bindMoney($('#k-ongkir', el), v => { cart.kirim.ongkir = v; updateTotals(); });
+    }
     $('#btn-simpan', el).onclick = simpan;
   };
 
@@ -361,6 +394,7 @@ Pages.pos = async function (el, jenis) {
     if (!JUAL && cart.items.some(it => calcLine(it).harga <= 0)) {
       if (!(await confirmBox('Ada barang dengan harga beli Rp0. Lanjutkan?'))) return;
     }
+    if (cart.kirim && !String(cart.kirim.alamat || '').trim()) { toast('Isi alamat pengantaran', 'err'); $('#k-alamat', el).focus(); return; }
     if (c.overTransfer) { toast('Jumlah transfer melebihi total belanja', 'err'); return; }
     if (c.transfer > 0 && REK.length && !cart.rekening) { toast('Pilih rekening tujuan transfer', 'err'); $('#pay-rek', el).focus(); return; }
     if (c.sisa > 0 && !cart.pihak) {
@@ -379,7 +413,8 @@ Pages.pos = async function (el, jenis) {
         diskon_tipe: it.diskon_tipe, diskon_nilai: it.diskon_nilai
       })),
       diskon_nota_tipe: cart.diskon_tipe, diskon_nota_nilai: cart.diskon_nilai,
-      bayar_tunai: c.tunai, bayar_transfer: c.transfer, rekening: c.transfer > 0 ? cart.rekening : '', jatuh_tempo: c.sisa > 0 ? cart.jatuh_tempo : '', keterangan: cart.keterangan
+      bayar_tunai: c.tunai, bayar_transfer: c.transfer, rekening: c.transfer > 0 ? cart.rekening : '', jatuh_tempo: c.sisa > 0 ? cart.jatuh_tempo : '', keterangan: cart.keterangan,
+      kirim: JUAL && cart.kirim ? cart.kirim : undefined
     };
     try {
       const res = await API.call('transaksiSimpan', payload, { text: 'Menyimpan transaksi...' });
@@ -406,13 +441,16 @@ Pages.pos = async function (el, jenis) {
         <div class="muted small">${esc(t.metode)}${t.bayar_transfer > 0 ? ` · transfer ${rp(t.bayar_transfer)}${t.rekening ? ' ke ' + esc(t.rekening) : ''}` : ''}</div>
         ${res.kembalian > 0 ? `<div class="kembali">Kembalian <b>${rp(res.kembalian)}</b></div>` : ''}
         ${t.sisa > 0 ? `<div class="alert alert-warn">Sisa hutang <b>${rp(t.sisa)}</b> a.n. ${esc(t.pihak_nama)}</div>` : ''}
+        ${res.pengiriman ? `<div class="alert alert-info small">🚚 Dijadwalkan diantar <b>${fmtTgl(res.pengiriman.jadwal, false)}</b> ke ${esc(res.pengiriman.nama)}</div>` : ''}
       </div>`,
       footer: `<button class="btn" data-print>🖨️ Cetak</button><button class="btn" data-wa>💬 WhatsApp</button>
+               ${res.pengiriman ? `<button class="btn" data-sj>📄 Surat Jalan</button>` : ''}
                <button class="btn btn-primary" data-close>Transaksi baru</button>`,
       onClose: () => { if (window.matchMedia('(min-width: 900px)').matches) q.focus(); }
     });
     $('[data-print]', m.el).onclick = () => Struk.print(res);
-    $('[data-wa]', m.el).onclick = () => Struk.wa(res, hp);
+    $('[data-wa]', m.el).onclick = () => Struk.wa(res, hp || (res.pengiriman && res.pengiriman.hp));
+    if (res.pengiriman) $('[data-sj]', m.el).onclick = () => SuratJalan.print(res);
   };
 
   /* ---------- event ---------- */

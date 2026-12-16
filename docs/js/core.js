@@ -410,6 +410,7 @@ const Struk = {
     L.push(hr);
     L.push(this.line('Subtotal', num(t.subtotal), W));
     if (t.diskon_nota > 0) L.push(this.line('Diskon', '-' + num(t.diskon_nota), W));
+    if (t.ongkir > 0) L.push(this.line('Ongkir', num(t.ongkir), W));
     L.push(this.line('TOTAL', num(t.total), W));
     const kembali = Number(data.kembalian) || 0;
     const tunai = (t.bayar_tunai != null ? t.bayar_tunai : t.dibayar) + kembali;
@@ -430,20 +431,73 @@ const Struk = {
     }
     if (t.status === 'BATAL') { L.push(hr); L.push(this.center('*** DIBATALKAN ***', W)); }
     if (t.keterangan) { L.push(hr); L.push(this.wrap('Ket: ' + t.keterangan, W)); }
+    const k = data.pengiriman;
+    if (k && k.status !== 'BATAL') {
+      L.push(hr);
+      L.push('Diantar: ' + fmtTgl(k.jadwal, false));
+      L.push(this.wrap(k.nama + (k.hp ? ' (' + k.hp + ')' : ''), W));
+      L.push(this.wrap(k.alamat, W));
+    }
     L.push(hr);
     if (S.footer_struk) L.push(this.center(S.footer_struk, W));
     return L.join('\n');
   },
-  print(data) {
-    const area = $('#print-area');
-    area.className = 'w' + (Number(App.settings.lebar_struk) === 80 ? 80 : 58);
-    area.innerHTML = `<pre class="struk">${esc(this.text(data))}</pre>`;
-    setTimeout(() => window.print(), 50);
-  },
+  print(data) { printText(this.text(data)); },
   wa(data, hp) {
     openWA(hp, '```\n' + this.text(data) + '\n```');
   }
 };
+
+function printText(text) {
+  const area = $('#print-area');
+  area.className = 'w' + (Number(App.settings.lebar_struk) === 80 ? 80 : 58);
+  area.innerHTML = `<pre class="struk">${esc(text)}</pre>`;
+  setTimeout(() => window.print(), 50);
+}
+
+/* ---------------- SURAT JALAN (tanpa harga, untuk sopir & pelanggan) ---------------- */
+
+const SuratJalan = {
+  /** data = { transaksi, detail, pengiriman } */
+  text(data) {
+    const W = Struk.width(), S = App.settings, t = data.transaksi, k = data.pengiriman, L = [];
+    const hr = '-'.repeat(W);
+    L.push(Struk.center((S.nama_toko || 'UD. HIKAM').toUpperCase(), W));
+    if (S.alamat_toko) L.push(Struk.center(S.alamat_toko, W));
+    if (S.telp_toko) L.push(Struk.center('Telp ' + S.telp_toko, W));
+    L.push(hr);
+    L.push(Struk.center('SURAT JALAN', W));
+    L.push(hr);
+    L.push('No     : ' + k.id);
+    L.push('Nota   : ' + t.id);
+    L.push('Tgl    : ' + fmtTgl(k.jadwal, false));
+    if (k.sopir) L.push('Sopir  : ' + k.sopir);
+    L.push(hr);
+    L.push('Kepada : ' + k.nama);
+    if (k.hp) L.push('HP     : ' + k.hp);
+    L.push(Struk.wrap('Alamat : ' + k.alamat, W));
+    if (k.catatan) L.push(Struk.wrap('Catatan: ' + k.catatan, W));
+    L.push(hr);
+    L.push('BARANG');
+    data.detail.forEach((x, i) => {
+      L.push(Struk.wrap((i + 1) + '. ' + x.nama_barang, W));
+      L.push('   ' + fmtQty(x.qty) + ' ' + x.satuan);
+    });
+    L.push(hr);
+    if (t.sisa > 0) L.push(Struk.line('TAGIH SAAT TIBA', num(t.sisa), W));
+    else L.push('Pembayaran: LUNAS');
+    L.push(hr);
+    L.push('');
+    L.push(Struk.line('Penerima,', 'Pengirim,', W));
+    L.push('', '', '');
+    L.push(Struk.line('(..........)', '(..........)', W));
+    return L.join('\n');
+  },
+  print(data) { printText(this.text(data)); }
+};
+
+/** Link Google Maps dari alamat */
+function mapsUrl(alamat) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(alamat || ''); }
 
 /** Pilihan metode bayar (Tunai / Transfer + rekening) untuk form cicilan */
 function metodeFields() {

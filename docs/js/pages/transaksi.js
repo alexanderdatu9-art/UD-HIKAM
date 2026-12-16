@@ -155,16 +155,23 @@ async function showTransaksiDetail(id, onChange) {
       <div class="sum-box">
         <div class="sum-row"><span>Subtotal</span><span>${rp(t.subtotal)}</span></div>
         ${t.diskon_nota ? `<div class="sum-row"><span>Diskon nota</span><span>−${rp(t.diskon_nota)}</span></div>` : ''}
+        ${t.ongkir ? `<div class="sum-row"><span>Ongkir</span><span>${rp(t.ongkir)}</span></div>` : ''}
         <div class="sum-row sum-total"><span>Total</span><span>${rp(t.total)}</span></div>
         <div class="sum-row"><span>Dibayar${t.bayar_tunai > 0 && t.bayar_transfer > 0 ? ` <span class="muted small">(tunai ${rp(t.bayar_tunai)} + transfer ${rp(t.bayar_transfer)})</span>` : ''}</span><span>${rp(t.dibayar)}</span></div>
         ${t.sisa > 0 ? `<div class="sum-row text-warn"><span>Sisa hutang</span><b>${rp(t.sisa)}</b></div>` : ''}
         ${admin && t.jenis === 'JUAL' ? `<div class="sum-row muted small"><span>HPP · Laba kotor</span><span>${rp(t.hpp)} · ${rp(t.total - t.hpp)}</span></div>` : ''}
       </div>
+      ${d.pengiriman ? `<h4>Pengantaran</h4>
+        <div class="note">🚚 ${badgeKirim(d.pengiriman.status)} <b>${fmtTgl(d.pengiriman.jadwal, false)}</b> · ${esc(d.pengiriman.nama)}${d.pengiriman.hp ? ' · ' + esc(d.pengiriman.hp) : ''}
+          <div class="small">📍 ${esc(d.pengiriman.alamat)}</div>
+          ${d.pengiriman.sopir ? `<div class="small muted">Sopir: ${esc(d.pengiriman.sopir)}</div>` : ''}
+          ${d.pengiriman.penerima ? `<div class="small muted">Diterima ${esc(d.pengiriman.penerima)} · ${fmtTgl(d.pengiriman.waktu_selesai)}</div>` : ''}
+          ${d.pengiriman.ongkir ? `<div class="small muted">Ongkir ${rp(d.pengiriman.ongkir)}</div>` : ''}</div>` : ''}
       ${d.pembayaran.length ? `<h4>Riwayat pembayaran</h4><div class="list">${d.pembayaran.map(p => `
         <div class="list-item"><div><b>${rp(p.jumlah)}</b> <span class="badge ${p.metode === 'Transfer' ? 'badge-info' : 'badge-muted'}">${esc(p.metode)}</span>${p.rekening ? ` <span class="muted small">${esc(p.rekening)}</span>` : ''}
           <div class="muted small">${fmtTgl(p.tanggal)} · ${esc(p.user_nama)}${p.keterangan ? ' · ' + esc(p.keterangan) : ''}</div></div></div>`).join('')}</div>` : ''}`,
     footer: `${bisaBatal ? `<button class="btn btn-danger-ghost" data-batal>Batalkan</button>` : ''}<span class="flex1"></span>
-      <button class="btn" data-print>🖨️ Cetak</button><button class="btn" data-wa>💬 WA</button>
+      ${d.pengiriman ? `<button class="btn" data-sj>📄 Surat Jalan</button>` : ''}<button class="btn" data-print>🖨️ Cetak</button><button class="btn" data-wa>💬 WA</button>
       ${bisaBayar ? `<button class="btn btn-primary" data-bayar>Bayar</button>` : ''}`
   });
   const hp = async () => {
@@ -176,6 +183,7 @@ async function showTransaksiDetail(id, onChange) {
     } catch (e) { return ''; }
   };
   $('[data-print]', m.el).onclick = () => Struk.print(d);
+  if (d.pengiriman) $('[data-sj]', m.el).onclick = () => SuratJalan.print(d);
   $('[data-wa]', m.el).onclick = async () => Struk.wa(d, await hp());
   if (bisaBayar) $('[data-bayar]', m.el).onclick = () => { m.close(); bayarHutangForm({ transaksi: t }, onChange); };
   if (bisaBatal) $('[data-batal]', m.el).onclick = async () => {

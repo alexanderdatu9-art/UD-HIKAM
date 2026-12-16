@@ -8,6 +8,7 @@ const ROUTES = {
   pembelian: { title: 'Pembelian / Stok Masuk', short: 'Pembelian', icon: '📦', render: el => Pages.pos(el, 'BELI'), cond: bolehBeli, wide: true },
   barang: { title: 'Barang', icon: '🏷️', render: el => Pages.barang(el) },
   hutang: { title: 'Hutang & Piutang', short: 'Hutang', icon: '💳', render: el => Pages.hutang(el) },
+  pengiriman: { title: 'Pengiriman', icon: '🚚', render: el => Pages.pengiriman(el) },
   transaksi: { title: 'Riwayat Transaksi', short: 'Riwayat', icon: '🧾', render: el => Pages.transaksi(el) },
   laporan: { title: 'Laporan & Arsip', short: 'Laporan', icon: '📊', render: el => Pages.laporan(el), cond: isAdmin },
   kontak: { title: 'Pelanggan & Supplier', short: 'Kontak', icon: '👥', render: el => Pages.kontak(el) },

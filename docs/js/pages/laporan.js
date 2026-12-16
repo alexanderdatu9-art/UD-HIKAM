@@ -68,12 +68,12 @@ Pages.laporan = async function (el) {
       <section class="card">
         <h3 class="card-title">Rekap per bulan</h3>
         <div class="table-wrap"><table class="table table-num">
-          <thead><tr><th>Bulan</th><th>Penjualan</th><th>Diskon</th><th>HPP</th><th>Laba</th><th>Nota</th><th>Pembelian</th><th>Masuk tunai</th><th>Masuk transfer</th><th>Kas keluar</th></tr></thead>
+          <thead><tr><th>Bulan</th><th>Penjualan</th><th>Ongkir</th><th>Diskon</th><th>HPP</th><th>Laba</th><th>Nota</th><th>Pembelian</th><th>Masuk tunai</th><th>Masuk transfer</th><th>Kas keluar</th></tr></thead>
           <tbody>${B.length ? B.map(r => `<tr><td>${labelPeriode(r.periode)}${r.live ? ' <span class="badge badge-muted">berjalan</span>' : ''}</td>
-            <td>${num(r.omzet)}</td><td>${num(r.diskon)}</td><td>${num(r.hpp)}</td><td><b>${num(r.laba)}</b></td><td>${num(r.jumlah_jual)}</td>
+            <td>${num(r.omzet)}</td><td>${num(r.ongkir)}</td><td>${num(r.diskon)}</td><td>${num(r.hpp)}</td><td><b>${num(r.laba)}</b></td><td>${num(r.jumlah_jual)}</td>
             <td>${num(r.pembelian)}</td><td>${num(r.masuk_tunai)}</td><td>${num(r.masuk_transfer)}</td><td>${num(r.kas_keluar)}</td></tr>`).join('')
-            : `<tr><td colspan="10" class="center muted">Belum ada data</td></tr>`}</tbody>
-          ${B.length ? `<tfoot><tr><th>Total</th><th>${num(sum('omzet'))}</th><th>${num(sum('diskon'))}</th><th>${num(sum('hpp'))}</th><th>${num(sum('laba'))}</th>
+            : `<tr><td colspan="11" class="center muted">Belum ada data</td></tr>`}</tbody>
+          ${B.length ? `<tfoot><tr><th>Total</th><th>${num(sum('omzet'))}</th><th>${num(sum('ongkir'))}</th><th>${num(sum('diskon'))}</th><th>${num(sum('hpp'))}</th><th>${num(sum('laba'))}</th>
             <th>${num(sum('jumlah_jual'))}</th><th>${num(sum('pembelian'))}</th><th>${num(sum('masuk_tunai'))}</th><th>${num(sum('masuk_transfer'))}</th><th>${num(sum('kas_keluar'))}</th></tr></tfoot>` : ''}
         </table></div>
       </section>
@@ -119,8 +119,8 @@ Pages.laporan = async function (el) {
   $('#l-tahun', el).onchange = e => { tahun = e.target.value; load().catch(showError); };
   $('#l-csv', el).onclick = () => {
     if (!data) return;
-    downloadCSV(`laporan_${tahun}.csv`, [['Periode', 'Penjualan', 'Diskon', 'HPP', 'Laba', 'Nota jual', 'Pembelian', 'Nota beli', 'Kas masuk', 'Masuk tunai', 'Masuk transfer', 'Kas keluar', 'Keluar tunai', 'Keluar transfer', 'Piutang akhir', 'Hutang akhir']]
-      .concat(data.bulan.map(r => [r.periode, r.omzet, r.diskon, r.hpp, r.laba, r.jumlah_jual, r.pembelian, r.jumlah_beli, r.kas_masuk, r.masuk_tunai, r.masuk_transfer, r.kas_keluar, r.keluar_tunai, r.keluar_transfer, r.piutang_akhir, r.hutang_akhir]))
+    downloadCSV(`laporan_${tahun}.csv`, [['Periode', 'Penjualan', 'Ongkir', 'Diskon', 'HPP', 'Laba', 'Nota jual', 'Pembelian', 'Nota beli', 'Kas masuk', 'Masuk tunai', 'Masuk transfer', 'Kas keluar', 'Keluar tunai', 'Keluar transfer', 'Piutang akhir', 'Hutang akhir']]
+      .concat(data.bulan.map(r => [r.periode, r.omzet, r.ongkir, r.diskon, r.hpp, r.laba, r.jumlah_jual, r.pembelian, r.jumlah_beli, r.kas_masuk, r.masuk_tunai, r.masuk_transfer, r.kas_keluar, r.keluar_tunai, r.keluar_transfer, r.piutang_akhir, r.hutang_akhir]))
       .concat([[], ['Barang', 'Qty dasar', 'Penjualan', 'HPP', 'Laba']])
       .concat(data.barang.map(b => [b.nama_barang, b.qty_dasar, b.omzet, b.hpp, b.laba])));
   };
