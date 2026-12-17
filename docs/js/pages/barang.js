@@ -5,7 +5,7 @@
 
 Pages.barang = async function (el) {
   const admin = isAdmin();
-  let kategori = '';
+  const pref = filterPref('barang');
   let tampilNonaktif = false;
 
   el.innerHTML = `
@@ -13,7 +13,7 @@ Pages.barang = async function (el) {
       <input id="b-q" type="search" placeholder="Cari nama / kode / barcode..." autocomplete="off">
       <button class="btn" id="b-scan" title="Scan barcode">📷</button>
     </div>
-    <div class="chips" id="b-kat"></div>
+    ${filterBarHtml('b')}
     ${admin ? `<label class="check small"><input type="checkbox" id="b-nonaktif"> Tampilkan barang nonaktif</label>` : ''}
     <div id="b-info" class="muted small mt"></div>
     <div class="list" id="b-list"></div>`;
@@ -25,13 +25,13 @@ Pages.barang = async function (el) {
 
   const render = () => {
     const all = App.barang || [];
-    const kats = [...new Set(all.map(b => b.kategori).filter(Boolean))].sort();
-    $('#b-kat', el).innerHTML = kats.length ? [''].concat(kats).map(k =>
-      `<button class="chip ${k === kategori ? 'active' : ''}" data-k="${esc(k)}">${esc(k || 'Semua')}</button>`).join('') : '';
+    const tampil = all.filter(b => tampilNonaktif || b.aktif !== false);
+    pref.kat = fillKategori($('#b-kat', el), tampil, pref.kat);
     const k = q.value.trim().toLowerCase();
-    const rows = all.filter(b => (tampilNonaktif || b.aktif !== false) && (!kategori || b.kategori === kategori) && (!k ||
+    const harga = b => (b.satuan.find(x => x.isi === 1) || b.satuan[0] || { harga_jual: 0 }).harga_jual;
+    const rows = urutkanBarang(tampil.filter(b => cocokKategori(b, pref.kat) && (!k ||
       b.nama.toLowerCase().includes(k) || b.kode.toLowerCase().includes(k) || b.id.toLowerCase() === k ||
-      b.satuan.some(s => s.barcode && s.barcode.includes(k))));
+      b.satuan.some(s => s.barcode && s.barcode.includes(k)))), pref.sort, harga);
     $('#b-info', el).textContent = rows.length + ' barang';
     $('#b-list', el).innerHTML = rows.length ? rows.map(b => {
       const s = b.satuan.find(x => x.isi === 1) || b.satuan[0] || { harga_jual: 0, satuan: b.satuan_dasar };
@@ -51,7 +51,9 @@ Pages.barang = async function (el) {
   const reload = async () => { await loadBarang(true); render(); };
 
   q.addEventListener('input', debounce(render, 120));
-  $('#b-kat', el).onclick = e => { const c = e.target.closest('[data-k]'); if (c) { kategori = c.dataset.k; render(); } };
+  $('#b-sort', el).value = pref.sort;
+  $('#b-kat', el).onchange = e => { pref.kat = e.target.value; filterPref('barang', pref); render(); };
+  $('#b-sort', el).onchange = e => { pref.sort = e.target.value; filterPref('barang', pref); render(); };
   if (admin) $('#b-nonaktif', el).onchange = e => { tampilNonaktif = e.target.checked; render(); };
   $('#b-list', el).onclick = e => {
     const r = e.target.closest('[data-id]');
@@ -68,7 +70,7 @@ Pages.barang = async function (el) {
       return null;
     }
   });
-  $('#b-refresh').onclick = () => reload().catch(showError);
+  bindRefresh($('#b-refresh'), reload);
   if (admin) $('#b-add').onclick = () => barangForm(null, reload);
 
   await loadBarang(false);

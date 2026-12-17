@@ -372,3 +372,25 @@ label .disc-input input { width: auto; flex: 1; }
 .kcard .kline a { font-weight: 500; }
 .kcard-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .kcard.telat { box-shadow: 0 0 0 2px #f2c4c4, var(--shadow); }
+
+/* ---------- filter dropdown, tombol muat ulang, keranjang pending ---------- */
+.filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.filter-row label { margin-bottom: 0; font-size: .78rem; }
+.filter-row select { margin-top: 2px; padding: 8px 10px; font-size: 15px; }
+.icon-btn.spin { animation: spin .8s linear infinite; opacity: .7; }
+.icon-btn:disabled { cursor: wait; }
+.pend-btn { position: relative; }
+.pend-btn .pend-n { position: absolute; top: -4px; right: -6px; background: var(--danger); color: #fff; border-radius: 99px; font-size: .68rem;
+  min-width: 18px; height: 18px; line-height: 18px; text-align: center; padding: 0 4px; font-weight: 700; }
+.pend-btn .pend-n:empty { display: none; }
+.cart-pending { background: var(--warn-soft); color: #7a4a00; font-size: .85rem; padding: 6px 12px; }
+.pcard-pend { font-size: .72rem; color: var(--warn); margin-top: 2px; }
+.pend-item { display: flex; gap: 10px; align-items: center; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.pend-item:last-child { border-bottom: 0; }
+
+/* ---------- ikon mata password ---------- */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { padding-right: 46px; }
+.pw-eye { position: absolute; right: 4px; top: calc(50% + 2px); transform: translateY(-50%); width: 38px; height: 38px; border: 0; background: transparent;
+  color: var(--muted); cursor: pointer; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+.pw-eye:hover { color: var(--text); background: #f2f4f8; }

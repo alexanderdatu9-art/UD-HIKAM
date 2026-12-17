@@ -524,6 +524,98 @@ function bindMetode(root) {
   };
 }
 
+/* ---------------- IKON MATA: intip password ---------------- */
+
+const ICON_MATA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const ICON_MATA_TUTUP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+/** Input password dengan tombol mata */
+function pwInput(attrs) {
+  return `<span class="pw-wrap"><input type="password" ${attrs}><button type="button" class="pw-eye" aria-label="Tampilkan password" title="Tampilkan password">${ICON_MATA}</button></span>`;
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.pw-eye');
+  if (!btn) return;
+  const inp = btn.parentElement.querySelector('input');
+  const lihat = inp.type === 'password';
+  inp.type = lihat ? 'text' : 'password';
+  btn.innerHTML = lihat ? ICON_MATA_TUTUP : ICON_MATA;
+  btn.setAttribute('aria-label', lihat ? 'Sembunyikan password' : 'Tampilkan password');
+  btn.title = btn.getAttribute('aria-label');
+  inp.focus();
+});
+document.querySelectorAll('.pw-eye:empty').forEach(b => { b.innerHTML = ICON_MATA; });
+
+/* ---------------- TOMBOL ⟳ (muat ulang dengan loading) ---------------- */
+
+/** Pasang aksi muat ulang: ikon berputar, tombol dikunci, layar loading, lalu pesan "Data diperbarui". */
+function bindRefresh(btn, fn) {
+  if (!btn) return;
+  btn.onclick = async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.classList.add('spin');
+    showLoading('Memuat data...');
+    try {
+      await fn();
+      toast('Data diperbarui ✓');
+    } catch (e) {
+      showError(e);
+    } finally {
+      hideLoading();
+      btn.disabled = false;
+      btn.classList.remove('spin');
+    }
+  };
+}
+
+/* ---------------- FILTER KATEGORI & URUTAN (dropdown) ---------------- */
+
+const URUTAN = [['nama', 'Nama A–Z'], ['stok', 'Stok paling sedikit'], ['murah', 'Harga termurah'], ['mahal', 'Harga termahal'], ['baru', 'Barang terbaru']];
+
+function filterBarHtml(id) {
+  return `<div class="filter-row">
+    <label>Kategori<select id="${id}-kat"></select></label>
+    <label>Urutkan<select id="${id}-sort">${URUTAN.map(u => `<option value="${u[0]}">${u[1]}</option>`).join('')}</select></label>
+  </div>`;
+}
+
+/** Simpan / baca pilihan filter terakhir per halaman */
+function filterPref(key, val) {
+  const k = 'toko_filter_' + key;
+  if (val) { localStorage.setItem(k, JSON.stringify(val)); return val; }
+  try { return Object.assign({ kat: '', sort: 'nama' }, JSON.parse(localStorage.getItem(k)) || {}); } catch (e) { return { kat: '', sort: 'nama' }; }
+}
+
+/** Isi dropdown kategori: "Semua kategori (n)", "Lemari (3)", ... Mengembalikan kategori terpilih yang valid. */
+function fillKategori(select, list, current) {
+  const count = {};
+  list.forEach(b => { const k = b.kategori || ''; count[k] = (count[k] || 0) + 1; });
+  const kats = Object.keys(count).filter(Boolean).sort((a, b) => a.localeCompare(b, 'id'));
+  if (current && !count[current]) current = '';
+  select.innerHTML = `<option value="">Semua kategori (${list.length})</option>` +
+    kats.map(k => `<option value="${esc(k)}">${esc(k)} (${count[k]})</option>`).join('') +
+    (count[''] ? `<option value="__tanpa">Tanpa kategori (${count['']})</option>` : '');
+  select.value = current;
+  return current;
+}
+
+function cocokKategori(b, kat) {
+  return !kat || (kat === '__tanpa' ? !b.kategori : b.kategori === kat);
+}
+
+function urutkanBarang(list, mode, hargaFn) {
+  const idNum = b => Number(String(b.id).replace(/\D/g, '')) || 0;
+  const arr = list.slice();
+  const byNama = (a, b) => a.nama.localeCompare(b.nama, 'id');
+  if (mode === 'stok') arr.sort((a, b) => a.stok - b.stok || byNama(a, b));
+  else if (mode === 'murah') arr.sort((a, b) => hargaFn(a) - hargaFn(b) || byNama(a, b));
+  else if (mode === 'mahal') arr.sort((a, b) => hargaFn(b) - hargaFn(a) || byNama(a, b));
+  else if (mode === 'baru') arr.sort((a, b) => idNum(b) - idNum(a));
+  else arr.sort(byNama);
+  return arr;
+}
+
 /* ---------------- EXPORT CSV (bisa dibuka di Excel) ---------------- */
 
 function downloadCSV(filename, rows) {

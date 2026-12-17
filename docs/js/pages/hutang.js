@@ -102,7 +102,7 @@ Pages.hutang = async function (el) {
     if (b && b.dataset.tab !== tab) { tab = b.dataset.tab; load().catch(showError); }
   };
   $('#h-q', el).addEventListener('input', debounce(render, 150));
-  $('#h-refresh').onclick = () => load().catch(showError);
+  bindRefresh($('#h-refresh'), load);
 
   await load();
 };

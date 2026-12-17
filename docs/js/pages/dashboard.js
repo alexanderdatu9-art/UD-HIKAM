@@ -47,6 +47,6 @@ Pages.dashboard = async function (el) {
       </div>`;
     $$('[data-trx]', el).forEach(r => r.onclick = () => showTransaksiDetail(r.dataset.trx, load));
   };
-  $('#dash-refresh').onclick = () => load().catch(showError);
+  bindRefresh($('#dash-refresh'), load);
   await load();
 };

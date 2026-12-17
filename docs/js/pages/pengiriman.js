@@ -214,7 +214,7 @@ Pages.pengiriman = async function (el) {
   };
   $('#kr-tabs', el).onclick = e => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; render(); } };
   $('#kr-q', el).addEventListener('input', debounce(render, 150));
-  $('#kr-refresh').onclick = () => load().catch(showError);
+  bindRefresh($('#kr-refresh'), load);
 
   await load();
 };

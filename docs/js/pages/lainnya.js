@@ -104,6 +104,7 @@ Pages.pengaturan = async function (el) {
       <textarea name="rekening_bank" rows="3" placeholder="BRI 1234567890 a.n. UD. HIKAM&#10;BCA 0987654321 a.n. UD. HIKAM">${esc((s.rekening || []).join('\n'))}</textarea></label>
     <label>Lebar kertas struk<select name="lebar_struk"><option value="58" ${s.lebar_struk != 80 ? 'selected' : ''}>58 mm</option><option value="80" ${s.lebar_struk == 80 ? 'selected' : ''}>80 mm</option></select></label>
     <h3 class="card-title mt">Aturan kasir</h3>
+    <label>Keranjang pending dihapus otomatis setelah (hari)<input name="pending_hari" type="number" min="1" max="90" value="${s.pending_hari || 7}"></label>
     <label>Batas diskon kasir (% dari total belanja)<input name="maks_diskon_kasir" type="number" min="0" max="100" step="any" value="${s.maks_diskon_kasir}"></label>
     <label class="check"><input type="checkbox" name="kasir_boleh_beli" ${s.kasir_boleh_beli ? 'checked' : ''}> Kasir boleh input pembelian / stok masuk &amp; lihat hutang supplier</label>
     <label class="check"><input type="checkbox" name="izinkan_stok_minus" ${s.izinkan_stok_minus ? 'checked' : ''}> Izinkan jual walau stok tidak cukup (stok bisa minus)</label>
@@ -115,7 +116,7 @@ Pages.pengaturan = async function (el) {
     try {
       const r = await API.call('pengaturanSimpan', {
         nama_toko: f.nama_toko.value, alamat_toko: f.alamat_toko.value, telp_toko: f.telp_toko.value, footer_struk: f.footer_struk.value,
-        lebar_struk: f.lebar_struk.value, rekening_bank: f.rekening_bank.value, maks_diskon_kasir: f.maks_diskon_kasir.value,
+        lebar_struk: f.lebar_struk.value, rekening_bank: f.rekening_bank.value, maks_diskon_kasir: f.maks_diskon_kasir.value, pending_hari: f.pending_hari.value,
         kasir_boleh_beli: f.kasir_boleh_beli.checked, izinkan_stok_minus: f.izinkan_stok_minus.checked
       }, { text: 'Menyimpan...' });
       App.setSettings(r);
@@ -130,9 +131,9 @@ Pages.akun = async function (el) {
     <div class="card"><b>${esc(App.user.nama)}</b><div class="muted">@${esc(App.user.username)} · ${esc(App.user.role)}</div></div>
     <form id="pf" class="card">
       <h3 class="card-title">Ganti password</h3>
-      <label>Password lama<input name="lama" type="password" required autocomplete="current-password"></label>
-      <label>Password baru<input name="baru" type="password" required minlength="6" autocomplete="new-password"></label>
-      <label>Ulangi password baru<input name="ulang" type="password" required autocomplete="new-password"></label>
+      <label>Password lama${pwInput('name="lama" required autocomplete="current-password"')}</label>
+      <label>Password baru${pwInput('name="baru" required minlength="6" autocomplete="new-password"')}</label>
+      <label>Ulangi password baru${pwInput('name="ulang" required autocomplete="new-password"')}</label>
       <button class="btn btn-primary" type="submit">Simpan password</button>
     </form>
     <button class="btn btn-block btn-danger-ghost" id="ak-logout">Keluar</button>`;

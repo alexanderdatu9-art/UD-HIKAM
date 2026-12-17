@@ -23,15 +23,17 @@ Pages.pos = async function (el, jenis) {
           <input id="pos-q" type="search" placeholder="Cari nama / kode / barcode..." autocomplete="off" enterkeyhint="search">
           <button class="btn btn-primary" id="pos-scan" title="Scan barcode">📷 Scan</button>
         </div>
-        <div class="chips" id="pos-kat"></div>
+        ${filterBarHtml('pos')}
         <div class="pos-grid" id="pos-grid"></div>
       </div>
       <aside class="pos-right" id="pos-cart">
         <div class="cart-head">
           <button class="icon-btn mobile-only" id="cart-close" aria-label="Tutup">‹</button>
           <b>${JUAL ? 'Keranjang' : 'Daftar Pembelian'}</b>
+          ${JUAL ? `<button class="btn btn-sm" id="cart-tahan" title="Tahan keranjang, lanjutkan nanti">⏸ Tahan</button>` : ''}
           <button class="btn btn-sm btn-ghost" id="cart-clear">Kosongkan</button>
         </div>
+        <div class="cart-pending" id="cart-pending" hidden></div>
         <div class="cart-items" id="cart-items"></div>
         <div class="cart-summary" id="cart-summary"></div>
       </aside>
@@ -40,7 +42,8 @@ Pages.pos = async function (el, jenis) {
 
   let barang = [];
   let bmap = {};
-  let kategori = '';
+  const pref = filterPref('pos_' + jenis);
+  let pending = []; // keranjang yang sedang ditahan (penjualan)
   const q = $('#pos-q', el);
 
   const reloadBarang = async force => {
@@ -57,15 +60,31 @@ Pages.pos = async function (el, jenis) {
 
   const filterBarang = () => {
     const k = q.value.trim().toLowerCase();
-    return barang.filter(b => (!kategori || b.kategori === kategori) && (!k ||
+    return urutkanBarang(barang.filter(b => cocokKategori(b, pref.kat) && (!k ||
       b.nama.toLowerCase().includes(k) || b.kode.toLowerCase() === k || b.kode.toLowerCase().includes(k) ||
-      b.id.toLowerCase() === k || b.satuan.some(s => s.barcode && s.barcode.includes(k))));
+      b.id.toLowerCase() === k || b.satuan.some(s => s.barcode && s.barcode.includes(k)))), pref.sort, b => hargaTampil(b, satuanDasar(b)));
+  };
+
+  /** Jumlah (satuan dasar) barang ini yang ada di keranjang pending lain */
+  const diPending = barangId => {
+    let qty = 0, n = 0;
+    pending.forEach(pd => {
+      if (pd.id === cart.pending_id || !pd.cart || !Array.isArray(pd.cart.items)) return;
+      let ada = false;
+      pd.cart.items.forEach(it => {
+        if (it.barang_id !== barangId || !bmap[barangId]) return;
+        const st = bmap[barangId].satuan.find(x => x.id === it.satuan_id);
+        qty += (Number(it.qty) || 0) * (st ? st.isi : 1);
+        ada = true;
+      });
+      if (ada) n++;
+    });
+    return { qty, n };
   };
 
   const renderKategori = () => {
-    const kats = [...new Set(barang.map(b => b.kategori).filter(Boolean))].sort();
-    $('#pos-kat', el).innerHTML = kats.length ? [''].concat(kats).map(k =>
-      `<button class="chip ${k === kategori ? 'active' : ''}" data-k="${esc(k)}">${esc(k || 'Semua')}</button>`).join('') : '';
+    pref.kat = fillKategori($('#pos-kat', el), barang, pref.kat);
+    $('#pos-sort', el).value = pref.sort;
   };
 
   const renderGrid = () => {
@@ -80,6 +99,7 @@ Pages.pos = async function (el, jenis) {
           <div class="pcard-name">${esc(b.nama)}</div>
           <div class="pcard-price">${rp(hargaTampil(b, s))}<span class="muted">/${esc(s.satuan)}</span></div>
           <div class="pcard-stok ${b.stok <= 0 ? 'text-danger' : low ? 'text-warn' : 'muted'}">Stok ${fmtQty(b.stok)} ${esc(b.satuan_dasar)}</div>
+          ${JUAL && diPending(b.id).qty ? `<div class="pcard-pend">📋 ${fmtQty(diPending(b.id).qty)} di pending</div>` : ''}
         </div></button>`;
     }).join('') + (rows.length > shown.length ? `<p class="muted center full">+${rows.length - shown.length} barang lain, persempit pencarian</p>` : '')
       : emptyState(barang.length ? 'Barang tidak ditemukan' : 'Belum ada barang. Tambahkan di menu Barang.', '🔍');
@@ -134,7 +154,11 @@ Pages.pos = async function (el, jenis) {
     else cart.items.push({ barang_id: b.id, satuan_id: s.id, qty: qty || 1, harga: null, diskon_tipe: 'Rp', diskon_nilai: 0 });
     if (JUAL) {
       const need = cart.items.filter(it => it.barang_id === b.id).reduce((n, it) => n + it.qty * b.satuan.find(x => x.id === it.satuan_id).isi, 0);
+      const pd = diPending(b.id);
       if (need > b.stok) toast(`Stok ${b.nama} tinggal ${fmtQty(b.stok)} ${b.satuan_dasar}`, 'warn');
+      else if (pd.qty && need > b.stok - pd.qty) {
+        toast(`Perhatian: stok ${b.nama} ${fmtQty(b.stok)}, ${fmtQty(pd.qty)} sedang di ${pd.n} keranjang pending`, 'warn');
+      }
     }
     saveCart();
     renderCart();
@@ -149,6 +173,11 @@ Pages.pos = async function (el, jenis) {
 
   const renderCart = () => {
     const c = calc();
+    const cp = $('#cart-pending', el);
+    cp.hidden = !cart.pending_id;
+    cp.textContent = cart.pending_id ? '📋 Dari pending: ' + (cart.pending_label || '') : '';
+    const th = $('#cart-tahan', el);
+    if (th) th.disabled = !cart.items.length;
     $('#cart-items', el).innerHTML = c.lines.length ? c.lines.map((l, i) => {
       const it = cart.items[i];
       return `<div class="cart-line" data-i="${i}">
@@ -414,7 +443,8 @@ Pages.pos = async function (el, jenis) {
       })),
       diskon_nota_tipe: cart.diskon_tipe, diskon_nota_nilai: cart.diskon_nilai,
       bayar_tunai: c.tunai, bayar_transfer: c.transfer, rekening: c.transfer > 0 ? cart.rekening : '', jatuh_tempo: c.sisa > 0 ? cart.jatuh_tempo : '', keterangan: cart.keterangan,
-      kirim: JUAL && cart.kirim ? cart.kirim : undefined
+      kirim: JUAL && cart.kirim ? cart.kirim : undefined,
+      pending_id: cart.pending_id || undefined
     };
     try {
       const res = await API.call('transaksiSimpan', payload, { text: 'Menyimpan transaksi...' });
@@ -425,6 +455,7 @@ Pages.pos = async function (el, jenis) {
       document.body.classList.remove('no-scroll');
       App.trxCache[periodeNow()] = null;
       reloadBarang(true).then(() => { renderGrid(); renderCart(); }).catch(() => { });
+      if (JUAL) loadPending().catch(() => { });
       renderCart();
       showHasil(res, hp);
     } catch (e) { showError(e); }
@@ -458,12 +489,8 @@ Pages.pos = async function (el, jenis) {
     const c = e.target.closest('.pcard');
     if (c) addItem(bmap[c.dataset.id]);
   };
-  $('#pos-kat', el).onclick = e => {
-    const c = e.target.closest('[data-k]');
-    if (!c) return;
-    kategori = c.dataset.k;
-    renderKategori(); renderGrid();
-  };
+  $('#pos-kat', el).onchange = e => { pref.kat = e.target.value; filterPref('pos_' + jenis, pref); renderGrid(); };
+  $('#pos-sort', el).onchange = e => { pref.sort = e.target.value; filterPref('pos_' + jenis, pref); renderGrid(); };
   q.addEventListener('input', debounce(renderGrid, 120));
   /** Enter: cocokkan barcode / kode persis (mendukung scanner USB/Bluetooth yang mengetik + Enter) */
   const cariPersis = code => {
@@ -523,17 +550,139 @@ Pages.pos = async function (el, jenis) {
     }
   });
   $('#cart-clear', el).onclick = async () => {
-    if (!cart.items.length || await confirmBox('Kosongkan keranjang?')) { cart = newCart(); saveCart(); renderCart(); }
+    const msg = cart.pending_id ? 'Kosongkan keranjang?\n(Data di daftar pending tetap tersimpan.)' : 'Kosongkan keranjang?';
+    if (!cart.items.length || await confirmBox(msg)) { cart = newCart(); saveCart(); renderCart(); }
   };
+
+  /* ---------- keranjang pending ---------- */
+  const loadPending = async () => {
+    if (!JUAL) return;
+    pending = await API.call('pendingList', {}, { silent: true });
+    const n = $('#pend-n');
+    if (n) n.textContent = pending.length || '';
+  };
+
+  const tutupPanel = () => { $('#pos-cart', el).classList.remove('open'); document.body.classList.remove('no-scroll'); };
+
+  /** Tahan keranjang aktif. Mengembalikan true jika berhasil. */
+  const tahan = async () => {
+    if (!cart.items.length) return false;
+    const label = await promptBox('⏸ Tahan keranjang', 'Label / nama pelanggan (agar mudah dicari)', {
+      value: cart.pending_label || (cart.pihak ? cart.pihak.nama : ''), required: true
+    });
+    if (!label) return false;
+    const c = calc();
+    const simpanCart = Object.assign({}, cart, {
+      items: cart.items.map(it => Object.assign({}, it, { harga_simpan: calcLine(it).harga }))
+    });
+    delete simpanCart.ref; delete simpanCart.pending_id; delete simpanCart.pending_label;
+    try {
+      await API.call('pendingSimpan', {
+        id: cart.pending_id, label, pelanggan_nama: cart.pihak ? cart.pihak.nama : '', total: c.total, cart: simpanCart
+      }, { text: 'Menahan keranjang...' });
+      cart = newCart();
+      saveCart(); renderCart(); tutupPanel();
+      toast('Keranjang ditahan: ' + label);
+      await loadPending();
+      renderGrid();
+      return true;
+    } catch (e) { showError(e); return false; }
+  };
+
+  /** Pilihan jika keranjang aktif masih berisi saat membuka pending */
+  const tanyaKeranjangAktif = () => new Promise(resolve => {
+    let pilih = 'batal';
+    const m = modal({
+      title: 'Keranjang masih berisi',
+      body: `<p>Keranjang sekarang berisi <b>${cart.items.length} barang</b>. Apa yang dilakukan dengan keranjang ini?</p>`,
+      footer: `<button class="btn" data-close>Batal</button>
+               <button class="btn btn-danger-ghost" data-p="buang">Buang</button>
+               <button class="btn btn-primary" data-p="tahan">⏸ Tahan dulu</button>`,
+      onClose: () => resolve(pilih)
+    });
+    $$('[data-p]', m.el).forEach(b => { b.onclick = () => { pilih = b.dataset.p; m.close(); }; });
+  });
+
+  const lanjutkan = async pd => {
+    if (!pd.cart || !Array.isArray(pd.cart.items)) { toast('Data keranjang ini rusak, silakan hapus', 'err'); return; }
+    if (cart.items.length && cart.pending_id !== pd.id) {
+      const pilih = await tanyaKeranjangAktif();
+      if (pilih === 'batal') return;
+      if (pilih === 'tahan' && !(await tahan())) return;
+    }
+    await reloadBarang(true).catch(() => { });
+    const items = pd.cart.items.filter(it => bmap[it.barang_id] && bmap[it.barang_id].satuan.some(s => s.id === it.satuan_id));
+    cart = Object.assign(newCart(), pd.cart, { ref: uuid(), items, pending_id: pd.id, pending_label: pd.label });
+    const catatan = [];
+    if (items.length < pd.cart.items.length) catatan.push(`${pd.cart.items.length - items.length} barang sudah tidak dijual lagi dan dihapus dari keranjang.`);
+    items.forEach(it => {
+      const l = calcLine(it);
+      if (it.harga_simpan != null && l.harga !== it.harga_simpan) catatan.push(`Harga ${l.b.nama} berubah: ${rp(it.harga_simpan)} → ${rp(l.harga)}`);
+      const need = cart.items.filter(x => x.barang_id === it.barang_id).reduce((n, x) => n + x.qty * l.b.satuan.find(s => s.id === x.satuan_id).isi, 0);
+      if (need > l.b.stok && !catatan.some(c => c.includes('Stok ' + l.b.nama))) catatan.push(`Stok ${l.b.nama} tinggal ${fmtQty(l.b.stok)} ${l.b.satuan_dasar}.`);
+    });
+    saveCart(); renderGrid(); renderCart();
+    if (!window.matchMedia('(min-width: 900px)').matches) { $('#pos-cart', el).classList.add('open'); document.body.classList.add('no-scroll'); }
+    if (catatan.length) modal({ title: 'Perhatian', body: `<ul class="pre-line">${catatan.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`, footer: `<button class="btn btn-primary" data-close>OK</button>` });
+    else toast('Keranjang dilanjutkan: ' + pd.label);
+  };
+
+  const showPending = async () => {
+    try { await loadPending(); } catch (e) { showError(e); return; }
+    const m = modal({
+      title: '📋 Keranjang pending',
+      body: `<p class="muted small">Keranjang yang ditahan (belum dibayar, stok belum berkurang). Otomatis terhapus setelah ${App.settings.pending_hari || 7} hari.</p>
+             ${pending.length ? `<input id="pd-q" type="search" placeholder="Cari label / pelanggan...">` : ''}
+             <div id="pd-list"></div>`
+    });
+    const render = () => {
+      const k = ($('#pd-q', m.el) || { value: '' }).value.trim().toLowerCase();
+      const rows = pending.filter(p => !k || p.label.toLowerCase().includes(k) || p.pelanggan_nama.toLowerCase().includes(k));
+      $('#pd-list', m.el).innerHTML = rows.length ? rows.map(p => `
+        <div class="pend-item" data-id="${esc(p.id)}">
+          <div class="flex1"><b>${esc(p.label)}</b>${p.id === cart.pending_id ? ' <span class="badge badge-info">sedang dibuka</span>' : ''}
+            <div class="muted small">${p.cart && p.cart.items ? p.cart.items.length : 0} barang · ${esc(p.user_nama)} · ${fmtTgl(p.diubah)}</div>
+            <div><b>${rp(p.total)}</b></div></div>
+          <div class="btn-group">
+            ${p.milik || isAdmin() ? `<button class="btn btn-sm btn-danger-ghost" data-hapus>Hapus</button>` : ''}
+            <button class="btn btn-sm btn-primary" data-lanjut>Lanjutkan</button>
+          </div>
+        </div>`).join('') : emptyState(pending.length ? 'Tidak ditemukan' : 'Tidak ada keranjang yang ditahan', '📋');
+    };
+    if ($('#pd-q', m.el)) $('#pd-q', m.el).oninput = render;
+    $('#pd-list', m.el).onclick = async e => {
+      const row = e.target.closest('[data-id]');
+      if (!row) return;
+      const pd = pending.find(p => p.id === row.dataset.id);
+      if (e.target.closest('[data-lanjut]')) { m.close(); lanjutkan(pd); }
+      if (e.target.closest('[data-hapus]')) {
+        if (!(await confirmBox(`Hapus keranjang pending "${pd.label}"?`, { danger: true, okText: 'Hapus' }))) return;
+        try {
+          await API.call('pendingHapus', { id: pd.id }, { text: 'Menghapus...' });
+          if (cart.pending_id === pd.id) { cart.pending_id = ''; cart.pending_label = ''; saveCart(); renderCart(); }
+          await loadPending();
+          render(); renderGrid();
+          toast('Pending dihapus');
+        } catch (err) { showError(err); }
+      }
+    };
+    render();
+  };
+  if (JUAL) $('#cart-tahan', el).onclick = tahan;
   $('#pos-bar', el).onclick = () => { $('#pos-cart', el).classList.add('open'); document.body.classList.add('no-scroll'); };
   $('#cart-close', el).onclick = () => { $('#pos-cart', el).classList.remove('open'); document.body.classList.remove('no-scroll'); };
 
-  setActions(`<button class="icon-btn" id="pos-refresh" title="Muat ulang barang">⟳</button>`);
-  $('#pos-refresh').onclick = async () => {
-    try { await reloadBarang(true); renderKategori(); renderGrid(); renderCart(); toast('Data barang diperbarui'); } catch (e) { showError(e); }
-  };
+  setActions(`${JUAL ? `<button class="btn btn-sm pend-btn" id="pos-pending" title="Keranjang pending">📋 Pending<span class="pend-n" id="pend-n"></span></button>` : ''}
+    <button class="icon-btn" id="pos-refresh" title="Muat ulang barang">⟳</button>`);
+  if (JUAL) $('#pos-pending').onclick = showPending;
+  bindRefresh($('#pos-refresh'), async () => {
+    await reloadBarang(true);
+    await loadPending();
+    renderKategori(); renderGrid(); renderCart();
+  });
 
   await reloadBarang(false);
+  if (JUAL) await loadPending().catch(() => { });
   renderKategori();
   renderGrid();
   renderCart();

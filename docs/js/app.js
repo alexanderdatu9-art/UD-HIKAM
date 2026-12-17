@@ -101,6 +101,8 @@ async function doLogout() {
 }
 
 $('#login-form').addEventListener('submit', async e => {
+  const eye = $('#login-form .pw-eye');
+  if (eye && $('#login-form [name=password]').type === 'text') eye.click(); // sembunyikan lagi setelah login
   e.preventDefault();
   const f = e.target;
   try {
