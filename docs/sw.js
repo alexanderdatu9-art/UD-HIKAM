@@ -4,7 +4,7 @@
  *  - Selalu ambil versi terbaru dari GitHub jika ada internet (network-first)
  *  - Data (Apps Script) TIDAK pernah disimpan di sini
  * ============================================================ */
-const CACHE = 'udhikam-v1';
+const CACHE = 'udhikam-v2';
 const SHELL = [
   "./",
   "./index.html",
@@ -48,8 +48,9 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;                        // simpan transaksi dll: langsung ke server
   if (new URL(req.url).origin !== self.location.origin) return; // Apps Script, foto Drive, library: tidak disentuh
+  // cache: 'no-cache' → selalu cek versi terbaru ke GitHub (tidak memakai simpanan browser 10 menit)
   e.respondWith(
-    fetch(req)
+    fetch(new Request(req, { cache: 'no-cache' }))
       .then(res => {
         if (res.ok) {
           const copy = res.clone();
