@@ -73,7 +73,9 @@ function renderNav() {
   $('#bottom-nav').innerHTML = BOTTOM.filter(allowed).map(k =>
     `<a href="#/${k}" data-route="${k}"><span class="nav-ic">${ROUTES[k].icon}</span><span>${esc(ROUTES[k].short || ROUTES[k].title)}</span></a>`).join('');
   $('#side-user').innerHTML = `<div><b>${esc(App.user.nama)}</b><div class="muted small">${esc(App.user.role)}</div></div>
-    <button class="btn btn-sm" id="side-logout">Keluar</button>`;
+    <button class="btn btn-sm" id="side-logout">Keluar</button>
+    <button class="btn btn-sm btn-ghost side-install" data-install="selalu" hidden>📲 Install aplikasi</button>`;
+  updateInstallUI();
   $('#side-logout').onclick = doLogout;
   $('#brand-name').textContent = App.settings.nama_toko || 'UD. HIKAM';
   document.title = App.settings.nama_toko || 'UD. HIKAM';
@@ -84,6 +86,7 @@ function showLogin() {
   $('#login-screen').classList.remove('hidden');
   $('#login-title').textContent = App.settings.nama_toko || 'UD. HIKAM';
   $('#config-warning').classList.toggle('hidden', !/GANTI_DENGAN/.test(CONFIG.API_URL));
+  updateInstallUI();
 }
 
 let navRenderedFor = '';
@@ -118,6 +121,10 @@ $('#login-form').addEventListener('submit', async e => {
 window.addEventListener('hashchange', () => Router.go());
 
 // Mulai: cek sesi lama masih berlaku
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
+}
+
 (async function init() {
   if (App.token) {
     try {
@@ -128,4 +135,5 @@ window.addEventListener('hashchange', () => Router.go());
     }
   }
   Router.go();
+  updateInstallUI();
 })();

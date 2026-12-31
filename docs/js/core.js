@@ -524,6 +524,51 @@ function bindMetode(root) {
   };
 }
 
+/* ---------------- INSTALL APLIKASI (PWA) ---------------- */
+
+let installPrompt = null;
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallUI(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallUI(); toast('Aplikasi UD. HIKAM berhasil di-install ✓'); });
+
+/** Tombol [data-install] tampil jika aplikasi belum ter-install. data-install="selalu" tetap tampil (dengan panduan manual). */
+function updateInstallUI() {
+  $$('[data-install]').forEach(b => {
+    b.hidden = isStandalone() || !(installPrompt || isIOS() || b.dataset.install === 'selalu');
+  });
+}
+
+async function installApp() {
+  if (installPrompt) {
+    installPrompt.prompt();
+    const r = await installPrompt.userChoice;
+    installPrompt = null;
+    updateInstallUI();
+    if (r.outcome !== 'accepted') toast('Install dibatalkan', 'warn');
+    return;
+  }
+  const ios = isIOS();
+  modal({
+    title: '📲 Install aplikasi',
+    body: ios ? `<ol class="steps">
+        <li>Buka aplikasi ini di <b>Safari</b>.</li>
+        <li>Tekan tombol <b>Bagikan</b> <span class="kbd">⬆︎</span> di bawah layar.</li>
+        <li>Pilih <b>Tambah ke Layar Utama</b> (Add to Home Screen), lalu <b>Tambah</b>.</li>
+      </ol><p class="muted small">Di iPhone/iPad, Apple hanya mengizinkan cara ini. Aplikasi akan terbuka layar penuh tanpa address bar.</p>`
+      : `<ol class="steps">
+        <li>Buka aplikasi ini di <b>Google Chrome</b> (atau Edge / Samsung Internet).</li>
+        <li>Tekan menu <span class="kbd">⋮</span> di pojok kanan atas.</li>
+        <li>Pilih <b>Instal aplikasi</b> / <b>Install app</b>, lalu <b>Instal</b>.</li>
+      </ol>
+      <p class="muted small">Pilih <b>Instal aplikasi</b>, bukan <i>Tambahkan ke layar utama</i>. Setelah ter-install, UD. HIKAM muncul di daftar aplikasi HP dengan ikon sendiri dan terbuka tanpa address bar.</p>
+      <p class="muted small">Jika pilihan Instal tidak muncul, aplikasi mungkin sudah ter-install. Cek daftar aplikasi di HP Anda.</p>`,
+    footer: `<button class="btn btn-primary" data-close>Mengerti</button>`
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-install]')) installApp(); });
+
 /* ---------------- IKON MATA: intip password ---------------- */
 
 const ICON_MATA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';

@@ -136,7 +136,9 @@ Pages.akun = async function (el) {
       <label>Ulangi password baru${pwInput('name="ulang" required autocomplete="new-password"')}</label>
       <button class="btn btn-primary" type="submit">Simpan password</button>
     </form>
+    <button class="btn btn-block btn-outline mb" data-install="selalu" hidden>📲 Install aplikasi di perangkat ini</button>
     <button class="btn btn-block btn-danger-ghost" id="ak-logout">Keluar</button>`;
+  updateInstallUI();
   $('#pf', el).onsubmit = async e => {
     e.preventDefault();
     const f = e.target;
@@ -154,6 +156,8 @@ Pages.menu = async function (el) {
   const keys = Object.keys(ROUTES).filter(k => allowed(k) && !BOTTOM.includes(k));
   el.innerHTML = `<div class="card"><b>${esc(App.user.nama)}</b> <span class="muted">· ${esc(App.user.role)}</span></div>
     <div class="menu-grid">${keys.map(k => `<a class="menu-item" href="#/${k}"><span>${ROUTES[k].icon}</span>${esc(ROUTES[k].title)}</a>`).join('')}
+    <button class="menu-item" data-install="selalu" hidden><span>📲</span>Install aplikasi</button>
     <button class="menu-item" id="m-logout"><span>🚪</span>Keluar</button></div>`;
+  updateInstallUI();
   $('#m-logout', el).onclick = doLogout;
 };

@@ -4,7 +4,14 @@ Pages.dashboard = async function (el) {
   const load = async () => {
     const d = await API.call('dashboard');
     const admin = isAdmin();
+    const jam = new Date().getHours();
+    const salam = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
+    const hari = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     el.innerHTML = `
+      <section class="brand-banner">
+        <img src="img/logo-horizontal.png" alt="UD. HIKAM, Lemari Plastik & Kayu, Springbed, Perabotan Rumah Tangga" width="700" height="158">
+        <div class="brand-greet"><b>${salam}, ${esc(App.user.nama)}</b><span class="muted small">${esc(hari)}</span></div>
+      </section>
       ${d.belum_tutup && d.belum_tutup.length ? `
         <div class="alert alert-warn">⚠️ Bulan <b>${d.belum_tutup.map(labelPeriode).join(', ')}</b> belum ditutup/diarsip.
           <a href="#/laporan">Buka Laporan &amp; Arsip</a></div>` : ''}

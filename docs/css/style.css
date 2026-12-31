@@ -2,9 +2,9 @@
  *  Inventori Toko — tampilan (mobile-first, desktop >= 900px)
  * ============================================================ */
 :root {
-  --primary: #1f5fbf;
-  --primary-dark: #174a96;
-  --primary-soft: #e8f0fc;
+  --primary: #1f4277;      /* biru dongker logo UD. HIKAM */
+  --primary-dark: #17325b;
+  --primary-soft: #e7edf6;
   --bg: #f3f5f9;
   --surface: #ffffff;
   --text: #191919;
@@ -97,9 +97,9 @@ input[type=month], input[type=date] { min-width: 0; }
 
 /* ---------- login ---------- */
 .login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
-  background: linear-gradient(160deg, var(--primary) 0%, #0f3a7a 100%); }
+  background: linear-gradient(160deg, #24497f 0%, #0f2343 100%); }
 .login-card { background: #fff; width: 100%; max-width: 360px; padding: 28px 24px; border-radius: 18px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
-.login-logo { font-size: 2.6rem; text-align: center; }
+.login-logo { display: block; width: 190px; max-width: 70%; height: auto; margin: 0 auto 4px; }
 .login-card h1 { text-align: center; font-size: 1.4rem; }
 .login-card > p { text-align: center; margin: 4px 0 20px; }
 .login-card .btn { margin-top: 8px; }
@@ -394,3 +394,22 @@ label .disc-input input { width: auto; flex: 1; }
 .pw-eye { position: absolute; right: 4px; top: calc(50% + 2px); transform: translateY(-50%); width: 38px; height: 38px; border: 0; background: transparent;
   color: var(--muted); cursor: pointer; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
 .pw-eye:hover { color: var(--text); background: #f2f4f8; }
+
+/* ---------- logo & install ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.brand { color: var(--text); }
+.brand img { height: 36px; width: auto; }
+.topbar-logo { display: flex; align-items: center; margin-right: 2px; }
+.topbar-logo img { height: 30px; width: auto; }
+.brand-banner { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; margin-bottom: 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.brand-banner img { width: 100%; max-width: 520px; height: auto; }
+.brand-greet { display: flex; flex-direction: column; gap: 2px; }
+@media (min-width: 900px) { .brand-greet { text-align: right; } }
+.install-btn { margin-top: 10px; color: var(--primary); }
+.side-install { width: 100%; margin-top: 8px; }
+.side-user { flex-wrap: wrap; }
+.steps { padding-left: 20px; line-height: 1.7; }
+.kbd { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; background: #f5f6f8; font-weight: 700; }
+.mb { margin-bottom: 10px; }
+@media (display-mode: standalone) { [data-install] { display: none !important; } }
